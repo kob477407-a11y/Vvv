@@ -1,95 +1,296 @@
--- [[ DRAGON HUB V10 - ANTI-STUCK & FAST CHEST ]]
-local OrionLib = loadstring(game:HttpGet(('https://raw.githubusercontent.com/shlexware/Orion/main/source')))()
+-- [[ AUTO SCRIPT EXECUTOR - THROW KEY TO ESCAPE PRISON ]]
+-- Chạy qua Executor (Client-side)
 
-local Window = OrionLib:MakeWindow({
-    Name = "DRAGON HUB V10", 
-    HidePremium = false, 
-    SaveConfig = true, 
-    ConfigFolder = "DragonV10",
-    IntroText = "Fixing Iron Block Mode..."
-})
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local MainTab = Window:MakeTab({
-	Name = "Auto Farm",
-	Icon = "rbxassetid://4483362458",
-	PremiumOnly = false
-})
+local player = Players.LocalPlayer
 
-_G.AutoChest = false
+-- ====== CẤU HÌNH (Sửa lại cho đúng tên thật trong game) ======
+local CONFIG = {
+	Power = 30,                        -- Lực ném mặc định
+	ThrowRemote = "ThrowKey",          -- Tên RemoteEvent ném chìa
+	TrainRemote = "Train",             -- Tên RemoteEvent tập luyện
+	X2Remote = "ToggleX2",             -- Tên RemoteEvent bật x2
+	SpeedPadsFolder = "SpeedPads",     -- Tên Folder chứa Speed Pads
+	ThrowDelay = 0.8,                  -- Giãn cách ném chìa (giây)
+	TrainDelay = 0.35,                 -- Giãn cách tập luyện (giây)
+	X2Delay = 2.0,                     -- Giãn cách kiểm tra/bật x2 (giây)
+	PadTimeout = 3.0,                  -- Thời gian tối đa chờ chạy tới 1 pad trước khi đổi pad
+	AutoFindDescendants = true,        -- Tự tìm Remote/Folder kể cả khi nằm trong thư mục con
+}
 
--- HÀM XUYÊN TƯỜNG (ĐỂ KHÔNG BỊ KẸT KHI BAY)
-spawn(function()
-    game:GetService("RunService").Stepped:Connect(function()
-        if _G.AutoChest then
-            for _, v in pairs(game.Players.LocalPlayer.Character:GetDescendants()) do
-                if v:IsA("BasePart") then
-                    v.CanCollide = false
-                end
-            end
-        end
-    end)
+-- ====== TRẠNG THÁI ======
+local state = {
+	Throw = false,
+	Pads = false,
+	Train = false,
+	X2 = false,
+	Minimized = false,
+}
+
+-- ====== HÀM HỖ TRỢ TÌM ĐỐI TƯỢNG ======
+local function findObject(parent, name)
+	if not parent or not name or name == "" then
+		return nil
+	end
+	local direct = parent:FindFirstChild(name)
+	if direct then
+		return direct
+	end
+	if CONFIG.AutoFindDescendants then
+		return parent:FindFirstChild(name, true)
+	end
+	return nil
+end
+
+local function safeFireRemote(remoteName, ...)
+	local remote = findObject(ReplicatedStorage, remoteName)
+	if remote and remote:IsA("RemoteEvent") then
+		pcall(function(...)
+			remote:FireServer(...)
+		end, ...)
+		return true
+	end
+	return false
+end
+
+local function getHumanoid()
+	local char = player.Character
+	if not char or not char.Parent then
+		return nil
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not hum or not root or hum.Health <= 0 then
+		return nil
+	end
+	return hum, root
+end
+
+local function moveToPadWithTimeout(hum, targetPos, timeout)
+	local finished = false
+	local conn
+	conn = hum.MoveToFinished:Connect(function()
+		finished = true
+	end)
+
+	hum:MoveTo(targetPos)
+
+	local elapsed = 0
+	while not finished and elapsed < timeout and state.Pads do
+		if hum.Health <= 0 or not hum.Parent then
+			break
+		end
+		local dt = task.wait(0.1)
+		elapsed += dt
+	end
+
+	if conn then
+		conn:Disconnect()
+	end
+end
+
+-- ====== CÁC VÒNG LẶP TỰ ĐỘNG ======
+task.spawn(function()
+	while true do
+		if state.Throw then
+			safeFireRemote(CONFIG.ThrowRemote, CONFIG.Power)
+		end
+		task.wait(CONFIG.ThrowDelay)
+	end
 end)
 
--- HÀM BAY SIÊU MƯỢT
-local function SmoothTP(targetCFrame)
-    local char = game.Players.LocalPlayer.Character
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    if root then
-        local distance = (root.Position - targetCFrame.p).Magnitude
-        local speed = 350 
-        local info = TweenInfo.new(distance / speed, Enum.EasingStyle.Linear)
-        local tween = game:GetService("TweenService"):Create(root, info, {CFrame = targetCFrame})
-        tween:Play()
-        return tween
-    end
+task.spawn(function()
+	while true do
+		if state.Pads then
+			local folder = findObject(workspace, CONFIG.SpeedPadsFolder)
+			local hum = getHumanoid()
+			if folder and hum then
+				for _, pad in ipairs(folder:GetChildren()) do
+					if not state.Pads then
+						break
+					end
+					hum = getHumanoid()
+					if not hum then
+						break
+					end
+					if pad:IsA("BasePart") then
+						moveToPadWithTimeout(hum, pad.Position, CONFIG.PadTimeout)
+					end
+				end
+			end
+		end
+		task.wait(0.2)
+	end
+end)
+
+task.spawn(function()
+	while true do
+		if state.Train then
+			safeFireRemote(CONFIG.TrainRemote)
+		end
+		task.wait(CONFIG.TrainDelay)
+	end
+end)
+
+task.spawn(function()
+	while true do
+		if state.X2 then
+			safeFireRemote(CONFIG.X2Remote, true)
+		end
+		task.wait(CONFIG.X2Delay)
+	end
+end)
+
+-- ====== CHỌN NƠI ĐẶT GUI PHÙ HỢP CHO EXECUTOR ======
+local function getGuiParent()
+	if typeof(gethui) == "function" then
+		local ok, hui = pcall(gethui)
+		if ok and hui then
+			return hui
+		end
+	end
+	local okCore, coreGui = pcall(function()
+		return game:GetService("CoreGui")
+	end)
+	if okCore and coreGui then
+		local testFolder = Instance.new("Folder")
+		local canAccess = pcall(function()
+			testFolder.Parent = coreGui
+			testFolder:Destroy()
+		end)
+		if canAccess then
+			return coreGui
+		end
+	end
+	return player:WaitForChild("PlayerGui")
 end
 
--- BỘ QUÉT RƯƠNG ƯU TIÊN KHOẢNG CÁCH
-function GetChest()
-    local target = nil
-    local dist = math.huge
-    for _, v in pairs(game:GetService("Workspace"):GetDescendants()) do
-        if (v.Name:find("Chest") or v.Name:find("Rương")) and v:IsA("TouchTransmitter") then
-            local chest = v.Parent
-            if chest and chest:IsA("BasePart") and chest.Transparency < 1 then
-                local mag = (game.Players.LocalPlayer.Character.HumanoidRootPart.Position - chest.Position).Magnitude
-                if mag < dist then
-                    dist = mag
-                    target = chest
-                end
-            end
-        end
-    end
-    return target
+-- Xóa GUI cũ nếu execute lại script nhiều lần
+local targetParent = getGuiParent()
+local oldGui = targetParent:FindFirstChild("ThrowKeyExecutorMenu")
+if oldGui then
+	oldGui:Destroy()
 end
 
-MainTab:AddToggle({
-	Name = "Bắt đầu nhặt rương (Fix Stuck)",
-	Default = false,
-	Callback = function(Value)
-		_G.AutoChest = Value
-        if Value then
-            spawn(function()
-                while _G.AutoChest do
-                    task.wait(0.1)
-                    pcall(function()
-                        local target = GetChest()
-                        if target and _G.AutoChest then
-                            local movement = SmoothTP(target.CFrame)
-                            if movement then
-                                movement.Completed:Wait()
-                                task.wait(0.2)
-                            end
-                        else
-                            -- Nếu đứng im, thử nhảy lên để reset vị trí
-                            game.Players.LocalPlayer.Character.Humanoid.Jump = true
-                            task.wait(2)
-                        end
-                    end)
-                end
-            end)
-        end
-	end    
-})
+-- ====== GIAO DIỆN MENU ======
+local gui = Instance.new("ScreenGui")
+gui.Name = "ThrowKeyExecutorMenu"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = targetParent
 
-OrionLib:Init()
+local FULL_HEIGHT = 278
+local MIN_HEIGHT = 38
+
+local frame = Instance.new("Frame")
+frame.Name = "MainFrame"
+frame.Size = UDim2.new(0, 236, 0, FULL_HEIGHT)
+frame.Position = UDim2.new(0, 20, 0.5, -math.floor(FULL_HEIGHT / 2))
+frame.BackgroundColor3 = Color3.fromRGB(24, 26, 36)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = true
+frame.ClipsDescendants = true
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(65, 72, 96)
+stroke.Thickness = 1
+stroke.Parent = frame
+
+-- Thanh tiêu đề
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, MIN_HEIGHT)
+header.BackgroundColor3 = Color3.fromRGB(33, 36, 50)
+header.BorderSizePixel = 0
+header.Parent = frame
+Instance.new("UICorner", header).CornerRadius = UDim.new(0, 10)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -74, 1, 0)
+title.Position = UDim2.new(0, 12, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "Escape Prison Hub"
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.TextColor3 = Color3.fromRGB(240, 244, 255)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.Parent = header
+
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.new(0, 26, 0, 26)
+minBtn.Position = UDim2.new(1, -60, 0.5, -13)
+minBtn.BackgroundColor3 = Color3.fromRGB(52, 57, 78)
+minBtn.Text = "-"
+minBtn.TextColor3 = Color3.new(1, 1, 1)
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 16
+minBtn.Parent = header
+Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 26, 0, 26)
+closeBtn.Position = UDim2.new(1, -30, 0.5, -13)
+closeBtn.BackgroundColor3 = Color3.fromRGB(170, 52, 64)
+closeBtn.Text = "X"
+closeBtn.TextColor3 = Color3.new(1, 1, 1)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 13
+closeBtn.Parent = header
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+
+-- Khung chứa các nút chức năng
+local body = Instance.new("Frame")
+body.Name = "Body"
+body.Size = UDim2.new(1, 0, 1, -MIN_HEIGHT)
+body.Position = UDim2.new(0, 0, 0, MIN_HEIGHT)
+body.BackgroundTransparency = 1
+body.Parent = frame
+
+minBtn.MouseButton1Click:Connect(function()
+	state.Minimized = not state.Minimized
+	body.Visible = not state.Minimized
+	minBtn.Text = state.Minimized and "+" or "-"
+	frame.Size = UDim2.new(0, 236, 0, state.Minimized and MIN_HEIGHT or FULL_HEIGHT)
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+	state.Throw = false
+	state.Pads = false
+	state.Train = false
+	state.X2 = false
+	gui:Destroy()
+end)
+
+local function makeToggle(labelText, stateKey, order)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -20, 0, 42)
+	btn.Position = UDim2.new(0, 10, 0, 10 + (order - 1) * 52)
+	btn.Font = Enum.Font.GothamSemibold
+	btn.TextSize = 14
+	btn.TextColor3 = Color3.new(1, 1, 1)
+	btn.BorderSizePixel = 0
+	btn.Parent = body
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+
+	local function refresh()
+		local active = state[stateKey]
+		btn.Text = string.format("%s: %s", labelText, active and "BẬT" or "TẮT")
+		btn.BackgroundColor3 = active and Color3.fromRGB(36, 150, 78) or Color3.fromRGB(55, 60, 80)
+	end
+
+	btn.MouseButton1Click:Connect(function()
+		state[stateKey] = not state[stateKey]
+		refresh()
+	end)
+
+	refresh()
+end
+
+makeToggle("Ném chìa (Lực " .. tostring(CONFIG.Power) .. ")", "Throw", 1)
+makeToggle("Chạy ô tốc độ", "Pads", 2)
+makeToggle("Tự tập luyện", "Train", 3)
+makeToggle("Tự bật x2", "X2", 4)
