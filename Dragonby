@@ -1,296 +1,138 @@
--- [[ AUTO SCRIPT EXECUTOR - THROW KEY TO ESCAPE PRISON ]]
--- Chạy qua Executor (Client-side)
+
+-- BUBDY AIMLOCK GUI
+-- LocalScript - Roblox Studio
 
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
 
-local player = Players.LocalPlayer
+local Player = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
 
--- ====== CẤU HÌNH (Sửa lại cho đúng tên thật trong game) ======
-local CONFIG = {
-	Power = 30,                        -- Lực ném mặc định
-	ThrowRemote = "ThrowKey",          -- Tên RemoteEvent ném chìa
-	TrainRemote = "Train",             -- Tên RemoteEvent tập luyện
-	X2Remote = "ToggleX2",             -- Tên RemoteEvent bật x2
-	SpeedPadsFolder = "SpeedPads",     -- Tên Folder chứa Speed Pads
-	ThrowDelay = 0.8,                  -- Giãn cách ném chìa (giây)
-	TrainDelay = 0.35,                 -- Giãn cách tập luyện (giây)
-	X2Delay = 2.0,                     -- Giãn cách kiểm tra/bật x2 (giây)
-	PadTimeout = 3.0,                  -- Thời gian tối đa chờ chạy tới 1 pad trước khi đổi pad
-	AutoFindDescendants = true,        -- Tự tìm Remote/Folder kể cả khi nằm trong thư mục con
+local Config = {
+    Aimlock = false,
+    FOV = 150,
+    ShowFOV = true,
+    Speed = 16,
+    Jump = 50
 }
 
--- ====== TRẠNG THÁI ======
-local state = {
-	Throw = false,
-	Pads = false,
-	Train = false,
-	X2 = false,
-	Minimized = false,
-}
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "BUBDY_GUI"
+Gui.ResetOnSpawn = false
+Gui.Parent = Player:WaitForChild("PlayerGui")
 
--- ====== HÀM HỖ TRỢ TÌM ĐỐI TƯỢNG ======
-local function findObject(parent, name)
-	if not parent or not name or name == "" then
-		return nil
-	end
-	local direct = parent:FindFirstChild(name)
-	if direct then
-		return direct
-	end
-	if CONFIG.AutoFindDescendants then
-		return parent:FindFirstChild(name, true)
-	end
-	return nil
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.fromOffset(230, 250)
+Frame.Position = UDim2.new(0, 30, 0.35, 0)
+Frame.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+Frame.Parent = Gui
+
+local function createButton(name, y, callback)
+    local Button = Instance.new("TextButton")
+    Button.Size = UDim2.new(1, -20, 0, 35)
+    Button.Position = UDim2.fromOffset(10, y)
+    Button.BackgroundColor3 = Color3.fromRGB(45, 45, 60)
+    Button.TextColor3 = Color3.new(1,1,1)
+    Button.Text = name
+    Button.Parent = Frame
+    Button.MouseButton1Click:Connect(callback)
+    return Button
 end
 
-local function safeFireRemote(remoteName, ...)
-	local remote = findObject(ReplicatedStorage, remoteName)
-	if remote and remote:IsA("RemoteEvent") then
-		pcall(function(...)
-			remote:FireServer(...)
-		end, ...)
-		return true
-	end
-	return false
-end
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 35)
+Title.BackgroundTransparency = 1
+Title.Text = "BUBDY EXECUTOR"
+Title.TextColor3 = Color3.fromRGB(0,255,180)
+Title.Parent = Frame
 
-local function getHumanoid()
-	local char = player.Character
-	if not char or not char.Parent then
-		return nil
-	end
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	local root = char:FindFirstChild("HumanoidRootPart")
-	if not hum or not root or hum.Health <= 0 then
-		return nil
-	end
-	return hum, root
-end
-
-local function moveToPadWithTimeout(hum, targetPos, timeout)
-	local finished = false
-	local conn
-	conn = hum.MoveToFinished:Connect(function()
-		finished = true
-	end)
-
-	hum:MoveTo(targetPos)
-
-	local elapsed = 0
-	while not finished and elapsed < timeout and state.Pads do
-		if hum.Health <= 0 or not hum.Parent then
-			break
-		end
-		local dt = task.wait(0.1)
-		elapsed += dt
-	end
-
-	if conn then
-		conn:Disconnect()
-	end
-end
-
--- ====== CÁC VÒNG LẶP TỰ ĐỘNG ======
-task.spawn(function()
-	while true do
-		if state.Throw then
-			safeFireRemote(CONFIG.ThrowRemote, CONFIG.Power)
-		end
-		task.wait(CONFIG.ThrowDelay)
-	end
+local AimButton = createButton("AIMLOCK: OFF", 45, function()
+    Config.Aimlock = not Config.Aimlock
 end)
 
-task.spawn(function()
-	while true do
-		if state.Pads then
-			local folder = findObject(workspace, CONFIG.SpeedPadsFolder)
-			local hum = getHumanoid()
-			if folder and hum then
-				for _, pad in ipairs(folder:GetChildren()) do
-					if not state.Pads then
-						break
-					end
-					hum = getHumanoid()
-					if not hum then
-						break
-					end
-					if pad:IsA("BasePart") then
-						moveToPadWithTimeout(hum, pad.Position, CONFIG.PadTimeout)
-					end
-				end
-			end
-		end
-		task.wait(0.2)
-	end
+createButton("SHOW FOV: ON", 85, function()
+    Config.ShowFOV = not Config.ShowFOV
 end)
 
-task.spawn(function()
-	while true do
-		if state.Train then
-			safeFireRemote(CONFIG.TrainRemote)
-		end
-		task.wait(CONFIG.TrainDelay)
-	end
+createButton("SPEED +", 125, function()
+    Config.Speed = math.min(Config.Speed + 5, 100)
 end)
 
-task.spawn(function()
-	while true do
-		if state.X2 then
-			safeFireRemote(CONFIG.X2Remote, true)
-		end
-		task.wait(CONFIG.X2Delay)
-	end
+createButton("JUMP +", 165, function()
+    Config.Jump = math.min(Config.Jump + 10, 150)
 end)
 
--- ====== CHỌN NƠI ĐẶT GUI PHÙ HỢP CHO EXECUTOR ======
-local function getGuiParent()
-	if typeof(gethui) == "function" then
-		local ok, hui = pcall(gethui)
-		if ok and hui then
-			return hui
-		end
-	end
-	local okCore, coreGui = pcall(function()
-		return game:GetService("CoreGui")
-	end)
-	if okCore and coreGui then
-		local testFolder = Instance.new("Folder")
-		local canAccess = pcall(function()
-			testFolder.Parent = coreGui
-			testFolder:Destroy()
-		end)
-		if canAccess then
-			return coreGui
-		end
-	end
-	return player:WaitForChild("PlayerGui")
+local Close = createButton("CLOSE GUI", 205, function()
+    Gui:Destroy()
+end)
+
+local Circle = Drawing and Drawing.new("Circle")
+
+if Circle then
+    Circle.Radius = Config.FOV
+    Circle.Thickness = 2
+    Circle.Filled = false
+    Circle.Color = Color3.fromRGB(0,255,180)
+    Circle.Visible = true
 end
 
--- Xóa GUI cũ nếu execute lại script nhiều lần
-local targetParent = getGuiParent()
-local oldGui = targetParent:FindFirstChild("ThrowKeyExecutorMenu")
-if oldGui then
-	oldGui:Destroy()
+local function getNearestTarget()
+    local nearest = nil
+    local shortest = Config.FOV
+
+    for _, target in ipairs(Players:GetPlayers()) do
+        if target ~= Player and target.Character then
+            local humanoid = target.Character:FindFirstChildOfClass("Humanoid")
+            local head = target.Character:FindFirstChild("Head")
+
+            if humanoid and humanoid.Health > 0 and head then
+                local pos, visible =
+                    Camera:WorldToViewportPoint(head.Position)
+
+                if visible then
+                    local distance =
+                        (Vector2.new(pos.X, pos.Y)
+                        - Camera.ViewportSize / 2).Magnitude
+
+                    if distance < shortest then
+                        shortest = distance
+                        nearest = head
+                    end
+                end
+            end
+        end
+    end
+
+    return nearest
 end
 
--- ====== GIAO DIỆN MENU ======
-local gui = Instance.new("ScreenGui")
-gui.Name = "ThrowKeyExecutorMenu"
-gui.ResetOnSpawn = false
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.Parent = targetParent
+RunService.RenderStepped:Connect(function()
+    AimButton.Text = Config.Aimlock and "AIMLOCK: ON" or "AIMLOCK: OFF"
 
-local FULL_HEIGHT = 278
-local MIN_HEIGHT = 38
+    if Circle then
+        Circle.Position = Camera.ViewportSize / 2
+        Circle.Radius = Config.FOV
+        Circle.Visible = Config.ShowFOV
+    end
 
-local frame = Instance.new("Frame")
-frame.Name = "MainFrame"
-frame.Size = UDim2.new(0, 236, 0, FULL_HEIGHT)
-frame.Position = UDim2.new(0, 20, 0.5, -math.floor(FULL_HEIGHT / 2))
-frame.BackgroundColor3 = Color3.fromRGB(24, 26, 36)
-frame.BorderSizePixel = 0
-frame.Active = true
-frame.Draggable = true
-frame.ClipsDescendants = true
-frame.Parent = gui
-Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+    local character = Player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 
-local stroke = Instance.new("UIStroke")
-stroke.Color = Color3.fromRGB(65, 72, 96)
-stroke.Thickness = 1
-stroke.Parent = frame
+    if humanoid then
+        humanoid.WalkSpeed = Config.Speed
+        humanoid.UseJumpPower = true
+        humanoid.JumpPower = Config.Jump
+    end
 
--- Thanh tiêu đề
-local header = Instance.new("Frame")
-header.Size = UDim2.new(1, 0, 0, MIN_HEIGHT)
-header.BackgroundColor3 = Color3.fromRGB(33, 36, 50)
-header.BorderSizePixel = 0
-header.Parent = frame
-Instance.new("UICorner", header).CornerRadius = UDim.new(0, 10)
+    if Config.Aimlock then
+        local target = getNearestTarget()
 
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -74, 1, 0)
-title.Position = UDim2.new(0, 12, 0, 0)
-title.BackgroundTransparency = 1
-title.Text = "Escape Prison Hub"
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.TextColor3 = Color3.fromRGB(240, 244, 255)
-title.Font = Enum.Font.GothamBold
-title.TextSize = 14
-title.Parent = header
-
-local minBtn = Instance.new("TextButton")
-minBtn.Size = UDim2.new(0, 26, 0, 26)
-minBtn.Position = UDim2.new(1, -60, 0.5, -13)
-minBtn.BackgroundColor3 = Color3.fromRGB(52, 57, 78)
-minBtn.Text = "-"
-minBtn.TextColor3 = Color3.new(1, 1, 1)
-minBtn.Font = Enum.Font.GothamBold
-minBtn.TextSize = 16
-minBtn.Parent = header
-Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
-
-local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 26, 0, 26)
-closeBtn.Position = UDim2.new(1, -30, 0.5, -13)
-closeBtn.BackgroundColor3 = Color3.fromRGB(170, 52, 64)
-closeBtn.Text = "X"
-closeBtn.TextColor3 = Color3.new(1, 1, 1)
-closeBtn.Font = Enum.Font.GothamBold
-closeBtn.TextSize = 13
-closeBtn.Parent = header
-Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
-
--- Khung chứa các nút chức năng
-local body = Instance.new("Frame")
-body.Name = "Body"
-body.Size = UDim2.new(1, 0, 1, -MIN_HEIGHT)
-body.Position = UDim2.new(0, 0, 0, MIN_HEIGHT)
-body.BackgroundTransparency = 1
-body.Parent = frame
-
-minBtn.MouseButton1Click:Connect(function()
-	state.Minimized = not state.Minimized
-	body.Visible = not state.Minimized
-	minBtn.Text = state.Minimized and "+" or "-"
-	frame.Size = UDim2.new(0, 236, 0, state.Minimized and MIN_HEIGHT or FULL_HEIGHT)
+        if target then
+            Camera.CFrame = CFrame.lookAt(
+                Camera.CFrame.Position,
+                target.Position
+            )
+        end
+    end
 end)
-
-closeBtn.MouseButton1Click:Connect(function()
-	state.Throw = false
-	state.Pads = false
-	state.Train = false
-	state.X2 = false
-	gui:Destroy()
-end)
-
-local function makeToggle(labelText, stateKey, order)
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, -20, 0, 42)
-	btn.Position = UDim2.new(0, 10, 0, 10 + (order - 1) * 52)
-	btn.Font = Enum.Font.GothamSemibold
-	btn.TextSize = 14
-	btn.TextColor3 = Color3.new(1, 1, 1)
-	btn.BorderSizePixel = 0
-	btn.Parent = body
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-
-	local function refresh()
-		local active = state[stateKey]
-		btn.Text = string.format("%s: %s", labelText, active and "BẬT" or "TẮT")
-		btn.BackgroundColor3 = active and Color3.fromRGB(36, 150, 78) or Color3.fromRGB(55, 60, 80)
-	end
-
-	btn.MouseButton1Click:Connect(function()
-		state[stateKey] = not state[stateKey]
-		refresh()
-	end)
-
-	refresh()
-end
-
-makeToggle("Ném chìa (Lực " .. tostring(CONFIG.Power) .. ")", "Throw", 1)
-makeToggle("Chạy ô tốc độ", "Pads", 2)
-makeToggle("Tự tập luyện", "Train", 3)
-makeToggle("Tự bật x2", "X2", 4)
