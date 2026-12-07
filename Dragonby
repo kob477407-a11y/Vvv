@@ -1,121 +1,96 @@
+-- CentuDox Key System - robustness update\n-- Keeps Luarmor key verification and authorized script loading intact.\n-- Requires an executor that supports loadstring and game:HttpGet.\n\nlocal Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
-local getKeyBtn = makeButton("GetKey", "GET KEY ↗", UDim2.fromOffset(26, 192), UDim2.new(0.5, -30, 0, 38), Color3.fromRGB(15, 65, 135))
-local discordBtn = makeButton("Discord", "DISCORD ↗", UDim2.new(0.5, 4, 0, 192), UDim2.new(0.5, -30, 0, 38), Color3.fromRGB(24, 30, 45))
-local verifyBtn = makeButton("Verify", "VERIFY ACCESS →", UDim2.fromOffset(26, 238), UDim2.new(1, -52, 0, 40), Color3.fromRGB(0, 105, 235))
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
 
-create("TextLabel", {
-    Position = UDim2.new(0, 26, 1, -26),
-    Size = UDim2.new(1, -52, 0, 14),
-    BackgroundTransparency = 1,
-    Text = "CENTUDOX  //  ENCRYPTED GATEWAY",
-    TextColor3 = Color3.fromRGB(55, 68, 92),
-    TextSize = 9,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Center,
-    ZIndex = 2
-}, main)
+local PROJECT_ID = "470e2ed53cba47a2ad78827fe653b54b"
+local KEY_URL = "https://ads.luarmor.net/get_key?for=CentuDox_Key__Lootlabs_-pxqRvzyXWCbf"
+local DISCORD_URL = "https://discord.gg/centu-sherman-1348168772862869514"
+local SAVE_FILE = "CentuDox_KeySystem_Storage.txt"
 
-local function copyLink(url, msg)
-    if setclipboard then
-        setclipboard(url)
-        setStatus(msg, Color3.fromRGB(60, 220, 140))
-    else
-        setStatus("Clipboard access restricted", Color3.fromRGB(255, 90, 100))
+local function getSavedKey()
+    if type(readfile) ~= "function" then
+        return ""
+    end
+
+    local success, content = pcall(readfile, SAVE_FILE)
+    if success and type(content) == "string" and content ~= "" then
+        return content
+    end
+
+    return ""
+end
+
+local function saveKey(key)
+    if type(writefile) == "function" then
+        local success, err = pcall(writefile, SAVE_FILE, key)
+        if not success then
+            warn("CentuDox: could not save key:", err)
+        end
     end
 end
 
-getKeyBtn.MouseButton1Click:Connect(function() copyLink(KEY_URL, "Key link copied to clipboard!") end)
-discordBtn.MouseButton1Click:Connect(function() copyLink(DISCORD_URL, "Discord invite copied to clipboard!") end)
-
-local verifying = false
-
-verifyBtn.MouseButton1Click:Connect(function()
-    if verifying then return end
-    local enteredKey = keyBox.Text:match("^%s*(.-)%s*$")
-
-    if enteredKey == "" then
-        setStatus("Please input your license key first", Color3.fromRGB(255, 185, 60))
-        return
-    end
-
-    verifying = true
-    verifyBtn.Text = "VERIFYING..."
-    setStatus("Connecting to Luarmor network...", Color3.fromRGB(80, 160, 255))
-
-    task.spawn(function()
-        local checked, statusResult = pcall(function()
-            return api.check_key(enteredKey)
-        end)
-
-        if not checked or type(statusResult) ~= "table" then
-            setStatus("Network error during verification", Color3.fromRGB(255, 90, 100))
-            verifyBtn.Text = "VERIFY ACCESS →"
-            verifying = false
-            return
-        end
-
-        if statusResult.code == "KEY_VALID" then
-            saveKey(enteredKey)
-            script_key = enteredKey
-
-            setStatus("Access Granted! Unloading UI...", Color3.fromRGB(60, 220, 140))
-            verifyBtn.Text = "GRANTED"
-
-            task.wait(0.4)
-            
-            tween(main, 0.2, { Size = UDim2.fromOffset(360, 280), BackgroundTransparency = 1 })
-            tween(glow, 0.2, { BackgroundTransparency = 1 })
-            task.wait(0.2)
-            gui:Destroy()
-
-            local loaded, err = pcall(function()
-                api.load_script()
-            end)
-
-            if not loaded then
-                warn("Luarmor script execution error:", err)
-            end
-
-        elseif statusResult.code == "KEY_HWID_LOCKED" then
-            setStatus("Key is bound to another hardware ID", Color3.fromRGB(255, 185, 60))
-            verifyBtn.Text = "VERIFY ACCESS →"
-            verifying = false
-
-        elseif statusResult.code == "KEY_INCORRECT" then
-            setStatus("Invalid or terminated key", Color3.fromRGB(255, 90, 100))
-            verifyBtn.Text = "VERIFY ACCESS →"
-            verifying = false
-
-        else
-            setStatus(tostring(statusResult.message or statusResult.code or "Authentication failed"), Color3.fromRGB(255, 90, 100))
-            verifyBtn.Text = "VERIFY ACCESS →"
-            verifying = false
-        end
-    end)
+local apiSuccess, api = pcall(function()
+    return loadstring(game:HttpGet("https://sdkapi-public.luarmor.net/library.lua"))()
 end)
 
-local dragging, dragStart, startPos
-title.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragging, dragStart, startPos = true, input.Position, main.Position
+if not apiSuccess or type(api) ~= "table" then
+    warn("CentuDox: Luarmor library failed to load:", api)
+    return
+end
+
+if type(api.check_key) ~= "function" or type(api.load_script) ~= "function" then
+    warn("CentuDox: Luarmor library response is missing required functions.")
+    return
+end
+
+api.script_id = PROJECT_ID
+
+local function removeOldGui(container)
+    if not container then return end
+    local old = container:FindFirstChild("CentuDoxKeySystem")
+    if old then
+        old:Destroy()
     end
+end
+
+removeOldGui(PlayerGui)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "CentuDoxKeySystem"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+local parent = PlayerGui
+if type(gethui) == "function" then
+    local ok, hui = pcall(gethui)
+    if ok and hui then
+        parent = hui
+        removeOldGui(parent)
+    end
+end
+
+local parented, parentError = pcall(function()
+    gui.Parent = parent
 end)
 
-UserInputService.InputChanged:Connect(function(input)
-    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-        local delta = input.Position - dragStart
-        main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-        glow.Position = main.Position
-    end
-end)
+if not parented then
+    warn("CentuDox: GUI parenting failed; falling back to PlayerGui:", parentError)
+    gui.Parent = PlayerGui
+end
 
-UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = false
+local function create(class, props, parentObject)
+    local obj = Instance.new(class)
+    for property, value in pairs(props) do
+        obj[property] = value
     end
-end)
+    obj.Parent = parentObject
+    return obj
+end
 
-main.Size = UDim2.fromOffset(370, 290)
-main.BackgroundTransparency = 1
-tween(main, 0.35, { Size = UDim2.fromOffset(420, 330), BackgroundTransparency = 0.02 })
-tween(glow, 0.35, { Size = UDim2.fromOffset(450, 360) })\n
+local function corner(object, radius)
+    create("UICorner", { CornerRadius = UDim.new(0, radius) }, object)
+end
