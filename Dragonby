@@ -1,138 +1,149 @@
 
--- BUBDY AIMLOCK GUI
+-- BUBDY AIM V2
 -- LocalScript - Roblox Studio
+-- Dành cho game riêng
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 
-local Player = Players.LocalPlayer
-local Camera = workspace.CurrentCamera
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
 
-local Config = {
-    Aimlock = false,
+local CONFIG = {
     FOV = 150,
-    ShowFOV = true,
-    Speed = 16,
-    Jump = 50
+    Smoothness = 0.18,
+    MaxDistance = 1000,
+    AimPart = "Head",
+    TeamCheck = true
 }
 
-local Gui = Instance.new("ScreenGui")
-Gui.Name = "BUBDY_GUI"
-Gui.ResetOnSpawn = false
-Gui.Parent = Player:WaitForChild("PlayerGui")
+local enabled = false
+local lockedTarget = nil
 
-local Frame = Instance.new("Frame")
-Frame.Size = UDim2.fromOffset(230, 250)
-Frame.Position = UDim2.new(0, 30, 0.35, 0)
-Frame.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
-Frame.Parent = Gui
-
-local function createButton(name, y, callback)
-    local Button = Instance.new("TextButton")
-    Button.Size = UDim2.new(1, -20, 0, 35)
-    Button.Position = UDim2.fromOffset(10, y)
-    Button.BackgroundColor3 = Color3.fromRGB(45, 45, 60)
-    Button.TextColor3 = Color3.new(1,1,1)
-    Button.Text = name
-    Button.Parent = Frame
-    Button.MouseButton1Click:Connect(callback)
-    return Button
+local function getPart(character)
+    return character:FindFirstChild(CONFIG.AimPart)
+        or character:FindFirstChild("UpperTorso")
+        or character:FindFirstChild("HumanoidRootPart")
 end
 
-local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, 0, 0, 35)
-Title.BackgroundTransparency = 1
-Title.Text = "BUBDY EXECUTOR"
-Title.TextColor3 = Color3.fromRGB(0,255,180)
-Title.Parent = Frame
+local function visible(part, character)
+    local origin = camera.CFrame.Position
+    local direction = part.Position - origin
 
-local AimButton = createButton("AIMLOCK: OFF", 45, function()
-    Config.Aimlock = not Config.Aimlock
-end)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {
+        player.Character,
+        camera
+    }
 
-createButton("SHOW FOV: ON", 85, function()
-    Config.ShowFOV = not Config.ShowFOV
-end)
+    local result = workspace:Raycast(
+        origin, direction, params
+    )
 
-createButton("SPEED +", 125, function()
-    Config.Speed = math.min(Config.Speed + 5, 100)
-end)
-
-createButton("JUMP +", 165, function()
-    Config.Jump = math.min(Config.Jump + 10, 150)
-end)
-
-local Close = createButton("CLOSE GUI", 205, function()
-    Gui:Destroy()
-end)
-
-local Circle = Drawing and Drawing.new("Circle")
-
-if Circle then
-    Circle.Radius = Config.FOV
-    Circle.Thickness = 2
-    Circle.Filled = false
-    Circle.Color = Color3.fromRGB(0,255,180)
-    Circle.Visible = true
+    return not result or result.Instance:IsDescendantOf(character)
 end
 
-local function getNearestTarget()
-    local nearest = nil
-    local shortest = Config.FOV
+local function validTarget(target)
+    if target == player then return false end
+    if CONFIG.TeamCheck and target.Team == player.Team then
+        return false
+    end
+
+    local char = target.Character
+    if not char then return false end
+
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local part = getPart(char)
+
+    if not hum or hum.Health <= 0 or not part then
+        return false
+    end
+
+    if (part.Position - camera.CFrame.Position).Magnitude
+        > CONFIG.MaxDistance then
+        return false
+    end
+
+    return true
+end
+
+local function getTarget()
+    local best = nil
+    local shortest = CONFIG.FOV
+    local center = camera.ViewportSize / 2
 
     for _, target in ipairs(Players:GetPlayers()) do
-        if target ~= Player and target.Character then
-            local humanoid = target.Character:FindFirstChildOfClass("Humanoid")
-            local head = target.Character:FindFirstChild("Head")
+        if validTarget(target) then
+            local char = target.Character
+            local part = getPart(char)
 
-            if humanoid and humanoid.Health > 0 and head then
-                local pos, visible =
-                    Camera:WorldToViewportPoint(head.Position)
+            local screen, onScreen =
+                camera:WorldToViewportPoint(part.Position)
 
-                if visible then
-                    local distance =
-                        (Vector2.new(pos.X, pos.Y)
-                        - Camera.ViewportSize / 2).Magnitude
+            if onScreen and visible(part, char) then
+                local distance = (
+                    Vector2.new(screen.X, screen.Y) - center
+                ).Magnitude
 
-                    if distance < shortest then
-                        shortest = distance
-                        nearest = head
-                    end
+                if distance < shortest then
+                    shortest = distance
+                    best = target
                 end
             end
         end
     end
 
-    return nearest
+    return best
 end
 
-RunService.RenderStepped:Connect(function()
-    AimButton.Text = Config.Aimlock and "AIMLOCK: ON" or "AIMLOCK: OFF"
+UIS.InputBegan:Connect(function(input, processed)
+    if processed then return end
 
-    if Circle then
-        Circle.Position = Camera.ViewportSize / 2
-        Circle.Radius = Config.FOV
-        Circle.Visible = Config.ShowFOV
-    end
-
-    local character = Player.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-
-    if humanoid then
-        humanoid.WalkSpeed = Config.Speed
-        humanoid.UseJumpPower = true
-        humanoid.JumpPower = Config.Jump
-    end
-
-    if Config.Aimlock then
-        local target = getNearestTarget()
-
-        if target then
-            Camera.CFrame = CFrame.lookAt(
-                Camera.CFrame.Position,
-                target.Position
-            )
-        end
+    if input.UserInputType ==
+        Enum.UserInputType.MouseButton2 then
+        enabled = true
     end
 end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType ==
+        Enum.UserInputType.MouseButton2 then
+        enabled = false
+        lockedTarget = nil
+    end
+end)
+
+RunService:BindToRenderStep(
+    "BUBDY_AIM_V2",
+    Enum.RenderPriority.Camera.Value + 1,
+    function()
+        if not enabled then return end
+
+        if not lockedTarget or not validTarget(lockedTarget) then
+            lockedTarget = getTarget()
+        end
+
+        if not lockedTarget then return end
+
+        local part = getPart(lockedTarget.Character)
+
+        if not part or not visible(
+            part, lockedTarget.Character
+        ) then
+            lockedTarget = nil
+            return
+        end
+
+        local goal = CFrame.lookAt(
+            camera.CFrame.Position,
+            part.Position
+        )
+
+        camera.CFrame = camera.CFrame:Lerp(
+            goal,
+            CONFIG.Smoothness
+        )
+    end
+)
