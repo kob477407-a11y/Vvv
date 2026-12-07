@@ -1,149 +1,121 @@
 
--- BUBDY AIM V2
--- LocalScript - Roblox Studio
--- Dành cho game riêng
+local getKeyBtn = makeButton("GetKey", "GET KEY ↗", UDim2.fromOffset(26, 192), UDim2.new(0.5, -30, 0, 38), Color3.fromRGB(15, 65, 135))
+local discordBtn = makeButton("Discord", "DISCORD ↗", UDim2.new(0.5, 4, 0, 192), UDim2.new(0.5, -30, 0, 38), Color3.fromRGB(24, 30, 45))
+local verifyBtn = makeButton("Verify", "VERIFY ACCESS →", UDim2.fromOffset(26, 238), UDim2.new(1, -52, 0, 40), Color3.fromRGB(0, 105, 235))
 
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UIS = game:GetService("UserInputService")
+create("TextLabel", {
+    Position = UDim2.new(0, 26, 1, -26),
+    Size = UDim2.new(1, -52, 0, 14),
+    BackgroundTransparency = 1,
+    Text = "CENTUDOX  //  ENCRYPTED GATEWAY",
+    TextColor3 = Color3.fromRGB(55, 68, 92),
+    TextSize = 9,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Center,
+    ZIndex = 2
+}, main)
 
-local player = Players.LocalPlayer
-local camera = workspace.CurrentCamera
-
-local CONFIG = {
-    FOV = 150,
-    Smoothness = 0.18,
-    MaxDistance = 1000,
-    AimPart = "Head",
-    TeamCheck = true
-}
-
-local enabled = false
-local lockedTarget = nil
-
-local function getPart(character)
-    return character:FindFirstChild(CONFIG.AimPart)
-        or character:FindFirstChild("UpperTorso")
-        or character:FindFirstChild("HumanoidRootPart")
+local function copyLink(url, msg)
+    if setclipboard then
+        setclipboard(url)
+        setStatus(msg, Color3.fromRGB(60, 220, 140))
+    else
+        setStatus("Clipboard access restricted", Color3.fromRGB(255, 90, 100))
+    end
 end
 
-local function visible(part, character)
-    local origin = camera.CFrame.Position
-    local direction = part.Position - origin
+getKeyBtn.MouseButton1Click:Connect(function() copyLink(KEY_URL, "Key link copied to clipboard!") end)
+discordBtn.MouseButton1Click:Connect(function() copyLink(DISCORD_URL, "Discord invite copied to clipboard!") end)
 
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = {
-        player.Character,
-        camera
-    }
+local verifying = false
 
-    local result = workspace:Raycast(
-        origin, direction, params
-    )
+verifyBtn.MouseButton1Click:Connect(function()
+    if verifying then return end
+    local enteredKey = keyBox.Text:match("^%s*(.-)%s*$")
 
-    return not result or result.Instance:IsDescendantOf(character)
-end
-
-local function validTarget(target)
-    if target == player then return false end
-    if CONFIG.TeamCheck and target.Team == player.Team then
-        return false
+    if enteredKey == "" then
+        setStatus("Please input your license key first", Color3.fromRGB(255, 185, 60))
+        return
     end
 
-    local char = target.Character
-    if not char then return false end
+    verifying = true
+    verifyBtn.Text = "VERIFYING..."
+    setStatus("Connecting to Luarmor network...", Color3.fromRGB(80, 160, 255))
 
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    local part = getPart(char)
+    task.spawn(function()
+        local checked, statusResult = pcall(function()
+            return api.check_key(enteredKey)
+        end)
 
-    if not hum or hum.Health <= 0 or not part then
-        return false
-    end
-
-    if (part.Position - camera.CFrame.Position).Magnitude
-        > CONFIG.MaxDistance then
-        return false
-    end
-
-    return true
-end
-
-local function getTarget()
-    local best = nil
-    local shortest = CONFIG.FOV
-    local center = camera.ViewportSize / 2
-
-    for _, target in ipairs(Players:GetPlayers()) do
-        if validTarget(target) then
-            local char = target.Character
-            local part = getPart(char)
-
-            local screen, onScreen =
-                camera:WorldToViewportPoint(part.Position)
-
-            if onScreen and visible(part, char) then
-                local distance = (
-                    Vector2.new(screen.X, screen.Y) - center
-                ).Magnitude
-
-                if distance < shortest then
-                    shortest = distance
-                    best = target
-                end
-            end
-        end
-    end
-
-    return best
-end
-
-UIS.InputBegan:Connect(function(input, processed)
-    if processed then return end
-
-    if input.UserInputType ==
-        Enum.UserInputType.MouseButton2 then
-        enabled = true
-    end
-end)
-
-UIS.InputEnded:Connect(function(input)
-    if input.UserInputType ==
-        Enum.UserInputType.MouseButton2 then
-        enabled = false
-        lockedTarget = nil
-    end
-end)
-
-RunService:BindToRenderStep(
-    "BUBDY_AIM_V2",
-    Enum.RenderPriority.Camera.Value + 1,
-    function()
-        if not enabled then return end
-
-        if not lockedTarget or not validTarget(lockedTarget) then
-            lockedTarget = getTarget()
-        end
-
-        if not lockedTarget then return end
-
-        local part = getPart(lockedTarget.Character)
-
-        if not part or not visible(
-            part, lockedTarget.Character
-        ) then
-            lockedTarget = nil
+        if not checked or type(statusResult) ~= "table" then
+            setStatus("Network error during verification", Color3.fromRGB(255, 90, 100))
+            verifyBtn.Text = "VERIFY ACCESS →"
+            verifying = false
             return
         end
 
-        local goal = CFrame.lookAt(
-            camera.CFrame.Position,
-            part.Position
-        )
+        if statusResult.code == "KEY_VALID" then
+            saveKey(enteredKey)
+            script_key = enteredKey
 
-        camera.CFrame = camera.CFrame:Lerp(
-            goal,
-            CONFIG.Smoothness
-        )
+            setStatus("Access Granted! Unloading UI...", Color3.fromRGB(60, 220, 140))
+            verifyBtn.Text = "GRANTED"
+
+            task.wait(0.4)
+            
+            tween(main, 0.2, { Size = UDim2.fromOffset(360, 280), BackgroundTransparency = 1 })
+            tween(glow, 0.2, { BackgroundTransparency = 1 })
+            task.wait(0.2)
+            gui:Destroy()
+
+            local loaded, err = pcall(function()
+                api.load_script()
+            end)
+
+            if not loaded then
+                warn("Luarmor script execution error:", err)
+            end
+
+        elseif statusResult.code == "KEY_HWID_LOCKED" then
+            setStatus("Key is bound to another hardware ID", Color3.fromRGB(255, 185, 60))
+            verifyBtn.Text = "VERIFY ACCESS →"
+            verifying = false
+
+        elseif statusResult.code == "KEY_INCORRECT" then
+            setStatus("Invalid or terminated key", Color3.fromRGB(255, 90, 100))
+            verifyBtn.Text = "VERIFY ACCESS →"
+            verifying = false
+
+        else
+            setStatus(tostring(statusResult.message or statusResult.code or "Authentication failed"), Color3.fromRGB(255, 90, 100))
+            verifyBtn.Text = "VERIFY ACCESS →"
+            verifying = false
+        end
+    end)
+end)
+
+local dragging, dragStart, startPos
+title.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging, dragStart, startPos = true, input.Position, main.Position
     end
-)
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        glow.Position = main.Position
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+
+main.Size = UDim2.fromOffset(370, 290)
+main.BackgroundTransparency = 1
+tween(main, 0.35, { Size = UDim2.fromOffset(420, 330), BackgroundTransparency = 0.02 })
+tween(glow, 0.35, { Size = UDim2.fromOffset(450, 360) })\n
